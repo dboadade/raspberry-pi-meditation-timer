@@ -5,6 +5,9 @@ from PIL import Image, ImageDraw, ImageFont
 import st7789
 import pygame
 
+# --- Configuration ---
+PRE_START_DELAY = 10
+
 # --- Initialize Audio Engine ---
 pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=4096)
 
@@ -50,25 +53,35 @@ GPIO.setup(BUTTONS, GPIO.IN, pull_up_down=GPIO.PUD_UP)
 # --- State Variables ---
 timer_minutes = 10
 remaining_seconds = timer_minutes * 60
+pre_start_remaining = 0
 is_running = False
 is_playing_music = False
+
 
 def show_shutdown_screen():
     img = Image.new("RGB", (WIDTH, HEIGHT), color=(0, 0, 0))
     draw = ImageDraw.Draw(img)
     try:
         font_msg = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 22)
-    except:
+    except Exception:
         font_msg = ImageFont.load_default()
-    draw.text((WIDTH // 2, HEIGHT // 2), "Shutting\nDown...", font=font_msg, fill=(255, 100, 100), anchor="mm", align="center")
+    draw.text(
+        (WIDTH // 2, HEIGHT // 2),
+        "Shutting\nDown...",
+        font=font_msg,
+        fill=(255, 100, 100),
+        anchor="mm",
+        align="center"
+    )
     disp.display(img)
     time.sleep(1.5)
 
     img_black = Image.new("RGB", (WIDTH, HEIGHT), color=(0, 0, 0))
     disp.display(img_black)
-    
+
     GPIO.setup(13, GPIO.OUT)
     GPIO.output(13, GPIO.LOW)
+
 
 def draw_ui():
     img = Image.new("RGB", (WIDTH, HEIGHT), color=(14, 17, 26))
@@ -77,14 +90,23 @@ def draw_ui():
     try:
         font_large = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 52)
         font_small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 18)
-    except:
+    except Exception:
         font_large = font_small = ImageFont.load_default()
 
-    mins, secs = divmod(remaining_seconds, 60)
-    time_str = f"{mins:02d}:{secs:02d}"
-
-    # Centered Countdown
-    draw.text((WIDTH // 2, HEIGHT // 2), time_str, font=font_large, fill=(255, 255, 255), anchor="mm")
+    if pre_start_remaining > 0:
+        time_str = f"00:{pre_start_remaining:02d}"
+        draw.text(
+            (WIDTH // 2, HEIGHT // 2 - 42),
+            "START GONG IN",
+            font=font_small,
+            fill=(255, 210, 100),
+            anchor="mm"
+        )
+        draw.text((WIDTH // 2, HEIGHT // 2 + 6), time_str, font=font_large, fill=(255, 210, 100), anchor="mm")
+    else:
+        mins, secs = divmod(remaining_seconds, 60)
+        time_str = f"{mins:02d}:{secs:02d}"
+        draw.text((WIDTH // 2, HEIGHT // 2), time_str, font=font_large, fill=(255, 255, 255), anchor="mm")
 
     # Corner button labels
     btn_a_txt = "♫ Stop" if is_playing_music else "+1m/♫"
@@ -98,6 +120,7 @@ def draw_ui():
 
     disp.display(img)
 
+
 def toggle_music():
     global is_playing_music
     if not has_music_file:
@@ -109,6 +132,7 @@ def toggle_music():
     else:
         pygame.mixer.music.play(loops=-1)
         is_playing_music = True
+
 
 # Initial screen draw
 draw_ui()
@@ -132,12 +156,12 @@ try:
             if is_long_press:
                 toggle_music()
                 draw_ui()
-                # Wait for user to release the button
                 while not GPIO.input(BUTTON_A):
                     time.sleep(0.05)
             elif not is_running:
                 timer_minutes = min(90, timer_minutes + 1)
                 remaining_seconds = timer_minutes * 60
+                pre_start_remaining = 0
                 draw_ui()
                 time.sleep(0.18)
 
@@ -145,12 +169,19 @@ try:
         if not GPIO.input(BUTTON_B) and not is_running:
             timer_minutes = max(1, timer_minutes - 1)
             remaining_seconds = timer_minutes * 60
+            pre_start_remaining = 0
             draw_ui()
             time.sleep(0.18)
 
         # Button X (Start / Pause)
         if not GPIO.input(BUTTON_X):
-            is_running = not is_running
+            if not is_running:
+                is_running = True
+                if pre_start_remaining <= 0:
+                    pre_start_remaining = PRE_START_DELAY
+                last_tick = time.time()
+            else:
+                is_running = False
             draw_ui()
             time.sleep(0.3)
 
@@ -173,6 +204,7 @@ try:
                 subprocess.run(["sudo", "shutdown", "-h", "now"])
             else:
                 is_running = False
+                pre_start_remaining = 0
                 remaining_seconds = timer_minutes * 60
                 draw_ui()
                 time.sleep(0.2)
@@ -180,7 +212,15 @@ try:
         # Countdown tick logic
         if is_running and (now - last_tick >= 1.0):
             last_tick = now
-            if remaining_seconds > 0:
+            if pre_start_remaining > 0:
+                if pre_start_remaining > 1:
+                    pre_start_remaining -= 1
+                else:
+                    pre_start_remaining = 0
+                    if gong_sound:
+                        gong_sound.play()
+                draw_ui()
+            elif remaining_seconds > 0:
                 remaining_seconds -= 1
                 draw_ui()
             else:
