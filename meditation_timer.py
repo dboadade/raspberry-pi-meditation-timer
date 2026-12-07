@@ -54,6 +54,7 @@ GPIO.setup(BUTTONS, GPIO.IN, pull_up_down=GPIO.PUD_UP)
 timer_minutes = 10
 remaining_seconds = timer_minutes * 60
 pre_start_remaining = 0
+has_started_session = False
 is_running = False
 is_playing_music = False
 
@@ -162,6 +163,7 @@ try:
                 timer_minutes = min(90, timer_minutes + 1)
                 remaining_seconds = timer_minutes * 60
                 pre_start_remaining = 0
+                has_started_session = False
                 draw_ui()
                 time.sleep(0.18)
 
@@ -170,6 +172,7 @@ try:
             timer_minutes = max(1, timer_minutes - 1)
             remaining_seconds = timer_minutes * 60
             pre_start_remaining = 0
+            has_started_session = False
             draw_ui()
             time.sleep(0.18)
 
@@ -177,8 +180,9 @@ try:
         if not GPIO.input(BUTTON_X):
             if not is_running:
                 is_running = True
-                if pre_start_remaining <= 0:
+                if not has_started_session:
                     pre_start_remaining = PRE_START_DELAY
+                    has_started_session = True
                 last_tick = time.time()
             else:
                 is_running = False
@@ -205,6 +209,7 @@ try:
             else:
                 is_running = False
                 pre_start_remaining = 0
+                has_started_session = False
                 remaining_seconds = timer_minutes * 60
                 draw_ui()
                 time.sleep(0.2)
@@ -225,6 +230,7 @@ try:
                 draw_ui()
             else:
                 is_running = False
+                has_started_session = False
                 if gong_sound:
                     gong_sound.play()
                 draw_ui()
